@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tilt Head Phonics Game</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Face Mesh -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    
+    <!-- Tone.js for Sound -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            touch-action: manipulation; /* Prevent double-tap zoom on mobile */
+        }
+        .fredoka { font-family: 'Fredoka', sans-serif; }
+        
+        .mirror {
+            transform: scaleX(-1);
+        }
+
+        .btn-cute {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-cute:active {
+            transform: scale(0.95);
+        }
+
+        .selection-progress {
+            transition: width 0.1s linear;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px) rotate(-5deg); }
+            75% { transform: translateX(10px) rotate(5deg); }
+        }
+        .animate-shake {
+            animation: shake 0.4s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 overflow-hidden select-none">
+
+    <!-- SETUP SCREEN -->
+    <div id="setup-screen" class="h-[100dvh] w-full flex flex-col md:flex-row max-w-6xl mx-auto p-4 md:p-8 gap-8 overflow-y-auto">
+        
+        <!-- Left Side: Instructions & Start -->
+        <div class="flex-1 flex flex-col justify-center items-center md:items-start text-center md:text-left">
+            <h1 class="text-5xl md:text-7xl font-bold text-pink-500 mb-4 fredoka drop-shadow-sm">Tilt Head Phonics</h1>
+            <p class="text-xl md:text-2xl text-slate-600 mb-8 max-w-md leading-relaxed">
+                Tilt your head Left (A) or Right (B) to select the correct answer! 
+            </p>
+            
+            <div class="bg-white p-6 rounded-3xl shadow-lg border-4 border-blue-100 mb-8 w-full max-w-md">
+                <h3 class="text-2xl font-bold text-blue-500 mb-4">How to play:</h3>
+                <ul class="text-left space-y-3 text-lg text-slate-600">
+                    <li class="flex items-center gap-3"><span class="text-2xl">📸</span> We need camera access.</li>
+                    <li class="flex items-center gap-3"><span class="text-2xl">🤔</span> Read the question carefully.</li>
+                    <li class="flex items-center gap-3"><span class="text-2xl">↔️</span> Tilt head and HOLD to answer.</li>
+                </ul>
+            </div>
+
+            <button onclick="startGame()" class="btn-cute bg-green-400 hover:bg-green-500 text-white text-3xl font-bold py-5 px-12 rounded-full shadow-xl border-b-8 border-green-600 w-full max-w-md flex items-center justify-center gap-3">
+                <span>Play Now</span>
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Right Side: Question Management -->
+        <div class="flex-1 bg-white p-6 rounded-[2.5rem] shadow-xl border-4 border-slate-100 flex flex-col h-[70vh] md:h-auto">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-3xl font-bold text-slate-700 fredoka">Questions (<span id="q-count">0</span>)</h2>
+                <button onclick="showAddForm()" class="bg-pink-100 hover:bg-pink-200 text-pink-600 px-4 py-2 rounded-xl font-bold transition-colors">
+                    + Add New
+                </button>
+            </div>
+
+            <!-- Add Question Form (Hidden by default) -->
+            <div id="add-form" class="hidden bg-slate-50 p-4 rounded-2xl mb-6 border-2 border-dashed border-slate-300 transition-all">
+                <h3 class="text-xl mb-3 text-slate-700 font-bold">New Question</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <input type="text" id="new-desc" placeholder="Image Description (e.g. Sandpit)" class="w-full p-3 rounded-xl border-2 border-slate-200 focus:border-pink-400 focus:outline-none text-lg">
+                    <input type="text" id="new-emoji" placeholder="Emoji (e.g. 🍎)" class="w-full p-3 rounded-xl border-2 border-slate-200 focus:border-pink-400 focus:outline-none text-lg">
+                    <select id="new-correct" class="w-full p-3 rounded-xl border-2 border-slate-200 focus:border-pink-400 focus:outline-none text-lg">
+                        <option value="A">Answer A is Correct</option>
+                        <option value="B">Answer B is Correct</option>
+                    </select>
+                    <input type="text" id="new-optA" placeholder="Answer A Text" class="w-full p-3 rounded-xl border-2 border-slate-200 focus:border-pink-400 focus:outline-none text-lg">
+                    <input type="text" id="new-optB" placeholder="Answer B Text" class="w-full p-3 rounded-xl border-2 border-slate-200 focus:border-pink-400 focus:outline-none text-lg">
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="addQuestion()" class="flex-1 bg-green-400 text-white font-bold py-3 rounded-xl hover:bg-green-500">Save</button>
+                    <button onclick="hideAddForm()" class="bg-slate-300 text-slate-700 font-bold py-3 px-6 rounded-xl hover:bg-slate-400">Cancel</button>
+                </div>
+            </div>
+
+            <!-- Question List -->
+            <div id="questions-list" class="flex-1 overflow-y-auto space-y-3 pr-2 custom-scrollbar">
+                <!-- Dynamically populated -->
+            </div>
+        </div>
+    </div>
+
+    <!-- GAME SCREEN -->
+    <div id="game-screen" class="hidden h-[100dvh] w-full flex flex-col relative overflow-hidden bg-gradient-to-b from-blue-50 to-pink-50">
+        
+        <!-- Top Bar: Score -->
+        <div class="h-20 flex-none flex items-center justify-center relative z-10 pt-4">
+            <div class="bg-white/80 backdrop-blur-md px-8 py-3 rounded-full shadow-lg border-4 border-yellow-300 transform transition-transform hover:scale-105 flex items-center">
+                <span class="text-2xl font-bold text-slate-700 mr-2">Score:</span>
+                <span id="score-display" class="text-4xl fredoka text-yellow-500 drop-shadow-sm">0</span>
+                <span id="point-popup" class="absolute -top-6 right-0 text-2xl font-bold text-green-500 opacity-0 transition-opacity duration-500"></span>
+            </div>
+            <!-- Exit Button -->
+            <button onclick="exitGame()" class="absolute right-6 top-6 z-20 btn-cute bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold py-2 px-4 rounded-full">
+                Quit
+            </button>
+        </div>
+
+        <!-- Main Game Area -->
+        <div class="flex-1 min-h-0 flex flex-col md:flex-row items-center justify-center p-4 gap-4 md:gap-8">
+            
+            <!-- Answer A (Left) -->
+            <div id="card-A" class="flex-1 w-full max-w-sm flex flex-col items-center justify-center bg-white rounded-[2rem] shadow-xl border-8 border-blue-200 p-6 h-full max-h-72 relative transition-all duration-150">
+                <div class="absolute top-4 left-4 bg-blue-100 text-blue-500 text-3xl font-bold rounded-full w-12 h-12 flex items-center justify-center">A</div>
+                <h2 id="text-A" class="text-4xl md:text-6xl fredoka text-blue-500 text-center break-words w-full px-2">text</h2>
+                <!-- Selection Progress Bar A -->
+                <div class="absolute bottom-4 left-8 right-8 h-4 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="progress-A" class="h-full bg-blue-400 selection-progress w-0"></div>
+                </div>
+            </div>
+
+            <!-- Camera (Center) -->
+            <div class="flex-none w-full max-w-[14rem] h-[14rem] md:max-w-[20rem] md:h-[20rem] relative rounded-[2rem] overflow-hidden shadow-2xl border-8 border-pink-300 bg-black flex items-center justify-center">
+                <video id="webcam" class="mirror object-cover w-full h-full" autoplay playsinline></video>
+                <!-- Temporary message if camera is off -->
+                <div id="cam-placeholder" class="absolute inset-0 flex items-center justify-center text-white text-center p-4 z-0">
+                    Allow camera access to play
+                </div>
+                
+                <!-- Feedback overlay (Correct/Wrong) -->
+                <div id="feedback-overlay" class="absolute inset-0 flex items-center justify-center z-20 opacity-0 transition-opacity duration-300 pointer-events-none">
+                    <span id="feedback-icon" class="text-8xl drop-shadow-xl scale-125"></span>
+                </div>
+            </div>
+
+            <!-- Answer B (Right) -->
+            <div id="card-B" class="flex-1 w-full max-w-sm flex flex-col items-center justify-center bg-white rounded-[2rem] shadow-xl border-8 border-green-200 p-6 h-full max-h-72 relative transition-all duration-150">
+                <div class="absolute top-4 right-4 bg-green-100 text-green-500 text-3xl font-bold rounded-full w-12 h-12 flex items-center justify-center">B</div>
+                <h2 id="text-B" class="text-4xl md:text-6xl fredoka text-green-500 text-center break-words w-full px-2">text</h2>
+                <!-- Selection Progress Bar B -->
+                <div class="absolute bottom-4 left-8 right-8 h-4 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="progress-B" class="h-full bg-green-400 selection-progress w-0"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Question Prompt / Image (Bottom) -->
+        <div class="h-32 md:h-40 flex-none w-full bg-white rounded-t-[2rem] shadow-[0_-10px_20px_rgba(0,0,0,0.05)] z-10 p-4 flex items-center justify-center shrink-0">
+            <div class="flex items-center gap-6 max-w-4xl mx-auto w-full px-4">
+                <div id="question-emoji" class="text-6xl md:text-7xl bg-pink-50 w-24 h-24 md:w-28 md:h-28 flex-none flex items-center justify-center rounded-2xl shadow-inner border-4 border-pink-200"></div>
+                <div class="flex-grow overflow-hidden">
+                    <p class="text-sm md:text-lg text-slate-500 font-bold mb-1 uppercase tracking-wide">Look at the picture</p>
+                    <h3 id="question-desc" class="text-2xl md:text-4xl text-slate-800 fredoka truncate w-full">Description</h3>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GAME OVER SCREEN -->
+    <div id="game-over-screen" class="hidden h-[100dvh] w-full flex flex-col items-center justify-center bg-gradient-to-b from-purple-100 to-pink-50 p-6 relative overflow-hidden">
+        <div class="bg-white rounded-[3rem] p-8 md:p-12 max-w-2xl w-full shadow-2xl text-center border-8 border-white border-opacity-50 relative z-10">
+            <h1 class="text-5xl md:text-7xl fredoka text-purple-500 mb-6 drop-shadow-sm">Game Over!</h1>
+            
+            <div class="mb-8">
+                <p class="text-xl md:text-2xl text-slate-400 font-bold mb-2 uppercase tracking-wide">Final Score</p>
+                <div class="text-7xl md:text-9xl fredoka text-yellow-400 drop-shadow-md inline-block bg-yellow-50 px-12 py-4 rounded-[2.5rem] border-4 border-yellow-200">
+                    <span id="final-score">0</span>
+                </div>
+            </div>
+
+            <div class="mb-12">
+                <p class="text-lg md:text-xl text-slate-400 font-bold mb-2 uppercase tracking-wide">Your Band</p>
+                <div id="final-band" class="text-5xl md:text-6xl fredoka transition-all">The Best! 🌟</div>
+            </div>
+
+            <div class="flex flex-col md:flex-row gap-4 justify-center">
+                <button onclick="exitGame()" class="btn-cute bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold text-xl py-4 px-8 rounded-full shadow-lg">
+                    Back to Menu
+                </button>
+                <button onclick="replayGame()" class="btn-cute bg-green-400 hover:bg-green-500 text-white font-bold text-xl py-4 px-10 rounded-full shadow-lg border-b-4 border-green-600">
+                    Play Again 🔄
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Game State & Data ---
+        let initialQuestions = [
+            { id: 1, desc: "Sandpit", emoji: "🏖️", optA: "pat", optB: "pit", correct: "B" },
+            { id: 2, desc: "Girl sitting", emoji: "🪑", optA: "sit", optB: "sat", correct: "A" },
+            { id: 3, desc: "Patting a cat", emoji: "🐈", optA: "pit", optB: "pat", correct: "B" },
+            { id: 4, desc: "Water tap", emoji: "🚰", optA: "tap", optB: "tip", correct: "A" },
+            { id: 5, desc: "Tree sap", emoji: "🍁", optA: "sip", optB: "sap", correct: "B" },
+            { id: 6, desc: "Girl sipping", emoji: "🥤", optA: "sip", optB: "sit", correct: "A" },
+            { id: 7, desc: "Tipping pot", emoji: "☕", optA: "tap", optB: "tip", correct: "B" },
+            { id: 8, desc: "Girl taking a nap", emoji: "🛌", optA: "nap", optB: "nip", correct: "A" },
+            { id: 9, desc: "Orange pip", emoji: "🍊", optA: "pin", optB: "pip", correct: "B" },
+            { id: 10, desc: "Push pin", emoji: "📌", optA: "pin", optB: "pan", correct: "A" },
+            { id: 11, desc: "Cooking pan", emoji: "🍳", optA: "pin", optB: "pan", correct: "B" },
+            { id: 12, desc: "Tin can", emoji: "🥫", optA: "tin", optB: "tan", correct: "A" }
+        ];
+
+        let questions = [...initialQuestions];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let correctAnswersCount = 0; // Track exact correct answers for fairer band grading
+        let gameState = 'setup'; // setup, playing, answering, transition, gameover
+        
+        // Tilt mechanics
+        let tiltState = 'center'; // left, right, center
+        let tiltHoldTime = 0;
+        const TILT_HOLD_REQUIRED = 20; // frames (approx 0.6 sec at 30fps)
+        let requireCenterReset = false; // Prevents auto-answering consecutive questions
+
+        // Audio setup (Tone.js)
+        let synthCorrect, synthWrong;
+        let audioInitialized = false;
+
+        // Camera setup
+        let faceMesh;
+        let camera;
+        const videoElement = document.getElementById('webcam');
+
+        // --- Setup Functions ---
+        function renderQuestionsList() {
+            const list = document.getElementById('questions-list');
+            list.innerHTML = '';
+            document.getElementById('q-count').innerText = questions.length;
+
+            questions.forEach((q, index) => {
+                const item = document.createElement('div');
+                item.className = 'bg-white border-2 border-slate-100 p-4 rounded-2xl flex items-center justify-between hover:border-pink-200 transition-colors shadow-sm';
+                item.innerHTML = `
+                    <div class="flex items-center gap-4 overflow-hidden">
+                        <div class="bg-slate-100 rounded-lg w-12 h-12 flex items-center justify-center text-2xl shrink-0">${q.emoji}</div>
+                        <div class="overflow-hidden">
+                            <h4 class="font-bold text-lg text-slate-700 truncate">${q.desc}</h4>
+                            <p class="text-sm text-slate-500 truncate">A: <span class="${q.correct === 'A' ? 'text-green-500 font-bold' : ''}">${q.optA}</span> | B: <span class="${q.correct === 'B' ? 'text-green-500 font-bold' : ''}">${q.optB}</span></p>
+                        </div>
+                    </div>
+                    <button onclick="deleteQuestion(${q.id})" class="text-red-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-full transition-colors shrink-0" title="Delete">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                `;
+                list.appendChild(item);
+            });
+        }
+
+        function showAddForm() { document.getElementById('add-form').classList.remove('hidden'); }
+        function hideAddForm() { document.getElementById('add-form').classList.add('hidden'); }
+        
+        function addQuestion() {
+            const desc = document.getElementById('new-desc').value.trim();
+            const emoji = document.getElementById('new-emoji').value.trim() || "❓";
+            const correct = document.getElementById('new-correct').value;
+            const optA = document.getElementById('new-optA').value.trim();
+            const optB = document.getElementById('new-optB').value.trim();
+
+            if(!desc || !optA || !optB) {
+                // Not using alert as per rules, simple visual feedback could be added, but returning is fine for now
+                return;
+            }
+
+            const newId = questions.length > 0 ? Math.max(...questions.map(q => q.id)) + 1 : 1;
+
+            questions.push({
+                id: newId, desc, emoji, optA, optB, correct
+            });
+
+            document.getElementById('new-desc').value = '';
+            document.getElementById('new-emoji').value = '';
+            document.getElementById('new-optA').value = '';
+            document.getElementById('new-optB').value = '';
+            hideAddForm();
+            renderQuestionsList();
+        }
+
+        function deleteQuestion(id) {
+            questions = questions.filter(q => q.id !== id);
+            renderQuestionsList();
+        }
+
+        // --- Core Game Functions ---
+        async function startGame() {
+            if (questions.length === 0) return;
+
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            document.getElementById('game-over-screen').classList.add('hidden');
+
+            // Reset scores and progress
+            score = 0;
+            correctAnswersCount = 0;
+            currentQuestionIndex = 0;
+            updateScoreDisplay();
+
+            gameState = 'transition'; 
+            
+            // Audio Context must be started after user gesture
+            if (!audioInitialized) {
+                await Tone.start();
+                synthCorrect = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.05, decay: 0.1, sustain: 0.3, release: 1 }
+                }).toDestination();
+                
+                synthWrong = new Tone.Synth({
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.1, decay: 0.2, sustain: 0.1, release: 0.5 }
+                }).toDestination();
+                
+                audioInitialized = true;
+            }
+
+            // Init Camera and FaceMesh
+            if (!camera) {
+                initCamera();
+            } else {
+                camera.start();
+            }
+
+            // Load first question
+            loadQuestion(0);
+        }
+
+        function exitGame() {
+            gameState = 'setup';
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('game-over-screen').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+            
+            if (camera) {
+                camera.stop();
+            }
+        }
+
+        function initCamera() {
+            faceMesh = new FaceMesh({locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+            }});
+            
+            faceMesh.setOptions({
+                maxNumFaces: 1,
+                refineLandmarks: true,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+            
+            faceMesh.onResults(onResults);
+
+            camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await faceMesh.send({image: videoElement});
+                },
+                width: 640,
+                height: 480
+            });
+            
+            camera.start().then(() => {
+                document.getElementById('cam-placeholder').style.display = 'none';
+            });
+        }
+
+        function loadQuestion(index) {
+            const q = questions[index];
+            
+            // Set Text
+            document.getElementById('text-A').innerText = q.optA;
+            document.getElementById('text-B').innerText = q.optB;
+            document.getElementById('question-desc').innerText = q.desc;
+            
+            // Set Emoji
+            document.getElementById('question-emoji').innerText = q.emoji;
+
+            // Reset UI states completely to prevent lingering colors
+            const cardA = document.getElementById('card-A');
+            cardA.className = 'flex-1 w-full max-w-sm flex flex-col items-center justify-center bg-white rounded-[2rem] shadow-xl border-8 border-blue-200 p-6 h-full max-h-72 relative transition-all duration-150';
+            const cardB = document.getElementById('card-B');
+            cardB.className = 'flex-1 w-full max-w-sm flex flex-col items-center justify-center bg-white rounded-[2rem] shadow-xl border-8 border-green-200 p-6 h-full max-h-72 relative transition-all duration-150';
+            
+            document.getElementById('progress-A').style.width = '0%';
+            document.getElementById('progress-B').style.width = '0%';
+            
+            document.getElementById('feedback-overlay').classList.remove('opacity-100');
+            document.getElementById('feedback-overlay').classList.add('opacity-0');
+            
+            tiltHoldTime = 0;
+            tiltState = 'center';
+            requireCenterReset = true; // Force user to straighten head before next answer
+            gameState = 'playing';
+        }
+
+        function updateScoreDisplay() {
+            document.getElementById('score-display').innerText = score;
+        }
+
+        // --- Interaction Logic ---
+        function onResults(results) {
+            if (gameState !== 'playing') return;
+
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                const landmarks = results.multiFaceLandmarks[0];
+                
+                // Use eyes to determine tilt. 
+                // Landmark 33 is user's physical left eye, 263 is physical right eye.
+                const leftEye = landmarks[33];
+                const rightEye = landmarks[263];
+
+                // Calculate tilt difference in Y coordinates.
+                // MediaPipe y is 0 at top, 1 at bottom.
+                // User tilts left -> left eye goes down (larger y), right eye goes up (smaller y).
+                // tiltDiff will be positive when tilting towards Option A (left).
+                const tiltDiff = leftEye.y - rightEye.y;
+
+                processTilt(tiltDiff);
+            } else {
+                // No face detected, reset progress
+                processTilt(0);
+            }
+        }
+
+        function processTilt(tiltDiff) {
+            let newTiltState = 'center';
+            
+            // Tuned threshold to require a more deliberate tilt
+            const TILT_THRESHOLD = 0.035; 
+
+            // If leftEye.y is greater than rightEye.y, head is tilted to the RIGHT of the mirrored screen.
+            if (tiltDiff > TILT_THRESHOLD) {
+                newTiltState = 'right';  // Option B
+            } 
+            // If leftEye.y is less than rightEye.y, head is tilted to the LEFT of the mirrored screen.
+            else if (tiltDiff < -TILT_THRESHOLD) {
+                newTiltState = 'left'; // Option A
+            }
+
+            // Must return to center before answering a new question to prevent auto-selecting
+            if (requireCenterReset) {
+                if (newTiltState === 'center') {
+                    requireCenterReset = false;
+                } else {
+                    newTiltState = 'center'; // Force neutral state until they straighten up
+                }
+            }
+
+            // Visual feedback on cards based on current immediate tilt
+            const cardA = document.getElementById('card-A');
+            const cardB = document.getElementById('card-B');
+
+            if (newTiltState === 'left') {
+                cardA.classList.add('scale-105', 'bg-blue-50', 'border-blue-300');
+                cardB.classList.remove('scale-105', 'bg-green-50', 'border-green-300');
+            } else if (newTiltState === 'right') {
+                cardB.classList.add('scale-105', 'bg-green-50', 'border-green-300');
+                cardA.classList.remove('scale-105', 'bg-blue-50', 'border-blue-300');
+            } else {
+                cardA.classList.remove('scale-105', 'bg-blue-50', 'border-blue-300');
+                cardB.classList.remove('scale-105', 'bg-green-50', 'border-green-300');
+            }
+
+            // Hold logic
+            if (newTiltState === tiltState && newTiltState !== 'center') {
+                tiltHoldTime++;
+            } else {
+                tiltState = newTiltState;
+                tiltHoldTime = 0;
+            }
+
+            // Update Progress Bars
+            const progressPercent = Math.min(100, (tiltHoldTime / TILT_HOLD_REQUIRED) * 100);
+            document.getElementById('progress-A').style.width = tiltState === 'left' ? `${progressPercent}%` : '0%';
+            document.getElementById('progress-B').style.width = tiltState === 'right' ? `${progressPercent}%` : '0%';
+
+            // Lock in answer
+            if (tiltHoldTime >= TILT_HOLD_REQUIRED) {
+                selectAnswer(tiltState === 'left' ? 'A' : 'B');
+            }
+        }
+
+        function selectAnswer(selectedOption) {
+            gameState = 'answering';
+            const q = questions[currentQuestionIndex];
+            const isCorrect = selectedOption === q.correct;
+            
+            const pointsEarned = Math.floor(Math.random() * 5) + 1;
+
+            const overlay = document.getElementById('feedback-overlay');
+            const icon = document.getElementById('feedback-icon');
+            const cardSelected = document.getElementById(`card-${selectedOption}`);
+            
+            overlay.classList.remove('opacity-0');
+            overlay.classList.add('opacity-100');
+
+            if (isCorrect) {
+                // Correct Flow
+                correctAnswersCount++;
+                playCorrectSound();
+                createConfetti();
+                
+                icon.innerText = '✨😄✨';
+                
+                // Highlight winning card strongly
+                cardSelected.classList.remove('bg-white', 'border-blue-200', 'border-green-200');
+                cardSelected.classList.add('bg-green-100', 'border-green-400', 'scale-110');
+
+                // Add random points (1 to 5)
+                score += pointsEarned;
+                updateScoreDisplay();
+                showPointPopup(pointsEarned);
+
+            } else {
+                // Wrong Flow
+                playWrongSound();
+                
+                icon.innerText = '❌😢❌';
+                
+                // Highlight losing card with red error
+                cardSelected.classList.remove('bg-white', 'border-blue-200', 'border-green-200');
+                cardSelected.classList.add('bg-red-100', 'border-red-400', 'animate-shake');
+                setTimeout(() => cardSelected.classList.remove('animate-shake'), 500);
+            }
+
+            // Move to next question or game over screen after delay
+            setTimeout(() => {
+                currentQuestionIndex++;
+                
+                if (currentQuestionIndex >= questions.length) {
+                    showGameOver();
+                } else {
+                    loadQuestion(currentQuestionIndex);
+                    
+                    // Hide overlay
+                    document.getElementById('feedback-overlay').classList.remove('opacity-100');
+                    document.getElementById('feedback-overlay').classList.add('opacity-0');
+                    
+                    tiltHoldTime = 0;
+                    tiltState = 'center';
+                    requireCenterReset = true; // Force user to straighten head before next answer
+                    gameState = 'playing';
+                }
+            }, 2000); // 2 seconds delay
+        }
+
+        function showGameOver() {
+            gameState = 'gameover';
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('game-over-screen').classList.remove('hidden');
+            
+            document.getElementById('final-score').innerText = score;
+            
+            // Calculate band based on percentage of correct answers (fairer than random points)
+            const percentage = correctAnswersCount / questions.length;
+            let bandText = "";
+            let bandColor = "";
+
+            if (percentage >= 0.85) { // e.g., 11 or 12 out of 12
+                bandText = "The Best! 🏆";
+                bandColor = "text-yellow-500";
+                playCorrectSound();
+                // Extra celebratory confetti
+                setTimeout(createConfetti, 100);
+                setTimeout(createConfetti, 500);
+                setTimeout(createConfetti, 900);
+            } else if (percentage >= 0.6) { // e.g., 8 to 10 out of 12
+                bandText = "Better! 🚀";
+                bandColor = "text-blue-500";
+                playCorrectSound();
+            } else if (percentage >= 0.35) { // e.g., 5 to 7 out of 12
+                bandText = "Good! 👍";
+                bandColor = "text-green-500";
+            } else { // Below 5 out of 12
+                bandText = "Bad... 😢";
+                bandColor = "text-red-500";
+                playWrongSound();
+            }
+
+            const bandEl = document.getElementById('final-band');
+            bandEl.className = `text-5xl md:text-6xl fredoka transition-all animate-bounce ${bandColor}`;
+            bandEl.innerText = bandText;
+        }
+
+        function replayGame() {
+            score = 0;
+            correctAnswersCount = 0;
+            currentQuestionIndex = 0;
+            updateScoreDisplay();
+            
+            document.getElementById('game-over-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            
+            loadQuestion(currentQuestionIndex);
+            
+            // Reset states
+            tiltHoldTime = 0;
+            tiltState = 'center';
+            requireCenterReset = true; 
+            gameState = 'playing';
+        }
+
+        function showPointPopup(points) {
+            const popup = document.getElementById('point-popup');
+            popup.innerText = `+${points}`;
+            popup.classList.remove('opacity-0');
+            popup.classList.add('opacity-100', '-translate-y-4');
+            
+            setTimeout(() => {
+                popup.classList.remove('opacity-100', '-translate-y-4');
+                popup.classList.add('opacity-0');
+            }, 1000);
+        }
+
+        // --- Audio & Effects ---
+        function playCorrectSound() {
+            if (!synthCorrect) return;
+            const now = Tone.now();
+            synthCorrect.triggerAttackRelease(["C4", "E4", "G4", "C5"], "8n", now);
+        }
+
+        function playWrongSound() {
+            if (!synthWrong) return;
+            synthWrong.triggerAttackRelease("C3", "8n");
+            setTimeout(() => synthWrong.triggerAttackRelease("G2", "4n"), 150);
+        }
+
+        function createConfetti() {
+            confetti({
+                particleCount: 100,
+                spread: 70,
+                origin: { y: 0.6 },
+                colors: ['#FF69B4', '#33CC33', '#6666FF', '#FFCC00']
+            });
+        }
+
+        // Init setup screen
+        renderQuestionsList();
+
+    </script>
+</body>
+</html>
